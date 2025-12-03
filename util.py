@@ -1,9 +1,6 @@
-import ast
-import asyncio
 import json
-import sys
 import time
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import List
 
 import genshin
@@ -24,7 +21,6 @@ from nextcord.ui.view import View
 import nextcord
 import db
 import re
-import demjson
 from diskcache import Cache
 
 GANYU_COLORS = {"light": 0xB5C5D7, "dark": 0x505EA9}
@@ -80,9 +76,7 @@ def get_schedule_info():
     if timeline_js:
         res = requests.get(f"{PAIMON_MOE_URL_BASE}{timeline_js}")
         raw = res.text
-        info = demjson.decode(
-            raw[raw.index("[") : raw.index("];") + 1].replace("!0", "1")
-        )
+        info = json.loads(raw[raw.index("[") : raw.index("];") + 1].replace("!0", "1"))
         # unpack stuff and format dates
         consolidated_event_list = []
         for event_list in info:
@@ -469,9 +463,9 @@ class ProfileChoices(View):
             db.set_hsr_daily_reward(self.user_id, not self.user_data["daily_reward"])
             self.user_data["daily_reward"] = not self.user_data["daily_reward"]
             user_settings = {
-                "HSR Auto Check-in": "No"
-                if self.user_data["daily_reward"] == 0
-                else "Yes",
+                "HSR Auto Check-in": (
+                    "No" if self.user_data["daily_reward"] == 0 else "Yes"
+                ),
             }
             embed = create_profile_card_embed(
                 self.user_name, self.user_avatar, self.user_data["uid"], user_settings
