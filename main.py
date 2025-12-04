@@ -1,7 +1,6 @@
 import asyncio
 import datetime
 import logging
-import re
 import time
 import random
 
@@ -13,9 +12,17 @@ from nextcord import Interaction
 from nextcord.ext import commands
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 import traceback
+from consts import (
+    ACTIVITY_FEED_CLEANUP_TRIGGER,
+    ACTIVITY_FEED_CRON_TRIGGER,
+    DAILY_HSR_REWARD_CRON_TRIGGER,
+    DAILY_REWARD_CRON_TRIGGER,
+    GANYU_COLORS,
+)
 import db
 from diskcache import Cache
 
+from link import do_link
 import util
 from genshin.errors import (
     InvalidCookies,
@@ -27,10 +34,10 @@ from genshin.errors import (
     RedemptionCooldown,
 )
 from util import (
+    LoginModal,
     create_activity_update_embed,
     create_message_embed,
     create_link_profile_embed,
-    GANYU_COLORS,
     create_profile_card_embed,
     ProfileChoices,
     create_reward_embed,
@@ -67,69 +74,15 @@ async def link(interaction: Interaction, ltuid: str, ltoken: str):
         )
         return
 
-    user_client = get_client(ltuid, ltoken)
-    # Using API takes time, keep interaction alive by sending a "loading" response
-    await interaction.response.send_message(embed=util.loading_embed(), ephemeral=True)
-    try:
-        accounts = await user_client.genshin_accounts()
-        if len(accounts) > 0:
+    await do_link(interaction, ltuid, ltoken)
 
-            no_na_warning = False
-            na_account = None
-            for account in accounts:
-                if account.server_name == "America Server":
-                    na_account = account
 
-            if na_account is None:
-                na_account = accounts[0]
-                no_na_warning = True
-
-            uid = na_account.uid
-            level = na_account.level
-            username = na_account.nickname
-            discord_id = interaction.user.id
-            unlinked_discord_id = None
-
-            existing_alt_uuid = db.alt_uid_exists(uid)
-            if existing_alt_uuid:
-                await interaction.edit_original_message(
-                    embed=create_message_embed(
-                        f"UID {uid} already exists as an alt account (uuid {existing_alt_uuid})."
-                    )
-                )
-                return
-
-            if db.uid_exists(uid):
-                unlinked_discord_id = db.delete_entry_by_uid(uid)
-
-            db.update_link_entry(discord_id, uid, ltuid, ltoken)
-
-            embed = create_link_profile_embed(
-                discord_id, interaction.user.avatar.url, uid, level, username
-            )
-
-            if unlinked_discord_id:
-                embed.add_field(
-                    name="Old Discord User", value=f"<@{unlinked_discord_id}>"
-                )
-
-            if no_na_warning:
-                embed.set_footer(
-                    text="Warning: No NA account was found, the UID may be incorrect."
-                )
-
-            await interaction.edit_original_message(embed=embed)
-        else:
-            await interaction.edit_original_message(
-                embed=create_message_embed(
-                    "You don't have any genshin accounts!", GANYU_COLORS["dark"]
-                )
-            )
-
-    except InvalidCookies:
-        await interaction.edit_original_message(
-            embed=create_message_embed("Invalid auth cookies!", GANYU_COLORS["dark"])
-        )
+@bot.slash_command(
+    name="loginlink",
+    description="Links a Genshin account to your Discord user using Hoyolab credentials (not stored).",
+)
+async def login_link(interaction: Interaction):
+    await interaction.response.send_modal(LoginModal(link_callback=do_link))
 
 
 @bot.slash_command(
@@ -916,7 +869,7 @@ async def list_alts(interaction: Interaction):
     await interaction.response.send_message(embed=embed)
 
 
-@scheduler.scheduled_job(util.DAILY_REWARD_CRON_TRIGGER, id="daily_rewards")
+@scheduler.scheduled_job(DAILY_REWARD_CRON_TRIGGER, id="daily_rewards")
 async def auto_collect_daily_rewards():
 
     users = db.get_all_auto_checkin_users()
@@ -994,7 +947,7 @@ async def auto_collect_daily_rewards():
                 )
 
 
-@scheduler.scheduled_job(util.DAILY_HSR_REWARD_CRON_TRIGGER, id="daily_hsr_rewards")
+@scheduler.scheduled_job(DAILY_HSR_REWARD_CRON_TRIGGER, id="daily_hsr_rewards")
 async def auto_collect_hsr_daily_rewards():
 
     users = db.get_all_hsr_auto_checkin_users()
@@ -1063,7 +1016,7 @@ async def auto_collect_hsr_daily_rewards():
                 )
 
 
-@scheduler.scheduled_job(util.ACTIVITY_FEED_CRON_TRIGGER, id="activity_feed_update")
+@scheduler.scheduled_job(ACTIVITY_FEED_CRON_TRIGGER, id="activity_feed_update")
 async def poll_enka():
 
     users = db.get_all_tracked_users()
@@ -1116,7 +1069,7 @@ async def poll_enka():
         await asyncio.sleep(2)
 
 
-@scheduler.scheduled_job(util.ACTIVITY_FEED_CLEANUP_TRIGGER, id="activity_feed_cleanup")
+@scheduler.scheduled_job(ACTIVITY_FEED_CLEANUP_TRIGGER, id="activity_feed_cleanup")
 async def cleanup_activities():
     db.purge_activities()
 

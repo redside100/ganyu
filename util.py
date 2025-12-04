@@ -1,12 +1,11 @@
 import json
 import time
 from datetime import datetime
-from typing import List
+from typing import Callable, List
 
 import genshin
 import requests
 import pytz
-from apscheduler.triggers.cron import CronTrigger
 from genshin import (
     Client,
     RedemptionInvalid,
@@ -18,40 +17,25 @@ from genshin.models import Notes
 from genshin.models.genshin.diary import Diary
 from nextcord import Interaction, Embed
 from nextcord.ui.view import View
+from nextcord.ui.modal import Modal
 import nextcord
+from consts import (
+    ABYSS_EMOJI,
+    ACHIEVEMENT_EMOJI,
+    AEP_EMOJI,
+    GANYU_COLORS,
+    MORA_EMOJI,
+    PAIMON_MOE_EVENT_IMG_BASE,
+    PAIMON_MOE_URL_BASE,
+    PRIMO_EMOJI,
+    PRIMO_IMG_URL,
+    TIMELINE_REGEX,
+)
 import db
 import re
 from diskcache import Cache
 
-GANYU_COLORS = {"light": 0xB5C5D7, "dark": 0x505EA9}
-SETTINGS_IMG_URL = "https://i.imgur.com/cOvCeqF.png"
-PRIMO_IMG_URL = "https://i.imgur.com/6NhUURa.png"
-PAIMON_MOE_URL_BASE = "https://paimon.moe"
-PAIMON_MOE_EVENT_IMG_BASE = "https://paimon.moe/images/events"
-# Subject to change (if paimon.moe updates its location)
-TIMELINE_REGEX = "/_app/immutable/chunks/timeline-\\w+.js"
-
-PRIMO_EMOJI = "<:primogem:935934046029115462>"
-MORA_EMOJI = "<:mora:935934436594286652>"
-AEP_EMOJI = "<:aep:1249814893897449492>"
-ACHIEVEMENT_EMOJI = "<:achievement:1249814725454467081>"
-ABYSS_EMOJI = "<:abyss:1249817258856026273>"
-
-# Daily reward becomes available at 5 pm UTC
-DAILY_REWARD_CRON_TRIGGER = CronTrigger(
-    hour="17", timezone=pytz.UTC, jitter=3600  # anytime within that hour
-)
-
-DAILY_HSR_REWARD_CRON_TRIGGER = CronTrigger(
-    hour="18", timezone=pytz.UTC, jitter=3600  # anytime within that hour
-)
-
-CODE_POLLER_CRON_TRIGGER = CronTrigger(
-    hour="*/2", timezone=pytz.UTC, jitter=600  # 10 min jitter
-)
-
-ACTIVITY_FEED_CRON_TRIGGER = CronTrigger(minute="*/5", timezone=pytz.UTC)  # every 5 min
-ACTIVITY_FEED_CLEANUP_TRIGGER = CronTrigger(hour="0", timezone=pytz.UTC)  # once a day
+from hoyolab import login
 
 cache = Cache("cache")
 
@@ -659,6 +643,32 @@ class CodeAnnouncement(View):
                 " you will have to relink with new cookies."
             )
             await interaction.edit_original_message(embed=embed)
+
+
+class LoginModal(Modal):
+    def __init__(self, link_callback: Callable):
+        super().__init__("Hoyolab Login", timeout=120)
+        self.link_callback = link_callback
+        self.email = nextcord.ui.TextInput(
+            label="Hoyolab Email",
+            required=True,
+        )
+        self.add_item(self.email)
+        self.password = nextcord.ui.TextInput(label="Hoyolab Password", required=True)
+        self.add_item(self.password)
+
+    async def callback(self, interaction: nextcord.Interaction) -> None:
+        try:
+            ltuid, ltoken = await login(self.email.value, self.password.value)
+        except Exception as e:
+            await interaction.response.send_message(
+                embed=create_message_embed(
+                    f"Something went wrong while logging in: `{str(e)}`"
+                )
+            )
+            raise e
+
+        await self.link_callback(interaction, ltuid, ltoken)
 
 
 def get_client(ltuid: str, ltoken: str, is_genshin=True) -> Client:
