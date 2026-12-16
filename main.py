@@ -1084,6 +1084,25 @@ async def on_ready():
     await bot.sync_all_application_commands()
 
 
+@bot.event
+async def on_application_command_error(interaction: Interaction, error: Exception):
+    # unwrap the original exception raised by the command callback
+    original = getattr(error, "original", None) or error
+    logging.error(
+        "Error in command: %s",
+        "".join(traceback.format_exception(type(original), original, original.__traceback__)),
+    )
+    message = str(original) or type(original).__name__
+    content = f"Something went wrong: {message}"[:2000]
+    try:
+        if interaction.response.is_done():
+            await interaction.followup.send(content, ephemeral=True)
+        else:
+            await interaction.response.send_message(content, ephemeral=True)
+    except nextcord.HTTPException:
+        logging.exception("Failed to send command error message")
+
+
 def init():
     global cache
     cache = Cache("cache")
